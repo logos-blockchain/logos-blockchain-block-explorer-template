@@ -27,12 +27,10 @@ export function summarize(content) {
             return preview ? `“${preview}”` : `${size} B payload`;
         }
         case 'ChannelConfig':
-            return `${content.keys?.length ?? 0} keys · thresholds ${content.configuration_threshold}/${content.transfer_threshold}`;
+            return `${content.keys?.length ?? 0} keys · threshold ${content.configuration_threshold}`;
         case 'ChannelDeposit':
-            return `${content.inputs?.length ?? 0} inputs · ${content.metadata ? content.metadata.length / 2 : 0} B metadata`;
+            return `${content.inputs?.length ?? 0} in → ${content.outputs?.length ?? 0} out · ${content.metadata ? content.metadata.length / 2 : 0} B metadata`;
         case 'ChannelWithdraw':
-            return `${content.inputs?.length ?? 0} inputs`;
-        case 'ChannelTransfer':
             return `${content.inputs?.length ?? 0} in → ${content.outputs?.length ?? 0} out`;
         default:
             return '';
@@ -44,5 +42,4 @@ export const OP_LABELS = {
     ChannelConfig: 'CONFIG',
     ChannelDeposit: 'DEPOSIT',
     ChannelWithdraw: 'WITHDRAW',
-    ChannelTransfer: 'TRANSFER',
 };

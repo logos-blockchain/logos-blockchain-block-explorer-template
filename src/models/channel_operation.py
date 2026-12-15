@@ -8,7 +8,7 @@ if TYPE_CHECKING:
 
 # Content types that belong to a channel.
 CHANNEL_CONTENT_TYPES = frozenset(
-    {"ChannelInscribe", "ChannelConfig", "ChannelDeposit", "ChannelWithdraw", "ChannelTransfer"}
+    {"ChannelInscribe", "ChannelConfig", "ChannelDeposit", "ChannelWithdraw"}
 )
 
 

@@ -19,7 +19,7 @@ from node.api.http import BlockEvent
 from node.api.serializers.block import BlockSerializer
 
 FIXTURES = Path(__file__).parent / "fixtures"
-TEMPLATE = json.loads((FIXTURES / "block_new_format.json").read_text())
+TEMPLATE = json.loads((FIXTURES / "block_0.5.0.json").read_text())
 
 
 def block_payload(hash: str, parent: str, slot: int, uncles: List[dict] | None = None) -> dict:

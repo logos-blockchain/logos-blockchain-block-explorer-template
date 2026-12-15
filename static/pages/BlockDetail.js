@@ -39,7 +39,7 @@ function UnclesCard({ uncles }) {
                             h('th', null, 'Hash'),
                             h('th', null, 'Slot'),
                             h('th', null, 'Parent'),
-                            h('th', null, 'Leader key'),
+                            h('th', null, 'Reward commitment'),
                         ),
                     ),
                     h(
@@ -75,7 +75,7 @@ function UnclesCard({ uncles }) {
                                 h(
                                     'td',
                                     null,
-                                    h('span', { class: 'mono', title: u.leader_key }, shortenHex(u.leader_key)),
+                                    h('span', { class: 'mono', title: u.reward_commitment }, shortenHex(u.reward_commitment)),
                                 ),
                             ),
                         ),
@@ -306,7 +306,7 @@ export default function BlockDetailPage({ parameters }) {
                                     h(
                                         'th',
                                         { style: 'text-align:center; padding:8px 10px; white-space:nowrap;' },
-                                        'Outputs (count / total)',
+                                        'Outputs',
                                     ),
                                     h(
                                         'th',
@@ -319,12 +319,12 @@ export default function BlockDetailPage({ parameters }) {
                                 'tbody',
                                 null,
                                 ...transactions.map((t) => {
-                                    const { count, total } = transferOutputs(t?.operations);
+                                    const { count } = transferOutputs(t?.operations);
                                     const ops = Array.isArray(t?.operations) ? t.operations : [];
 
                                     return h(
                                         'tr',
-                                        { key: t?.hash ?? `${count}/${total}` },
+                                        { key: t?.hash ?? String(count) },
                                         // Hash (left)
                                         h(
                                             'td',
@@ -346,7 +346,7 @@ export default function BlockDetailPage({ parameters }) {
                                                 class: 'amount',
                                                 style: 'text-align:center; padding:8px 10px; white-space:nowrap;',
                                             },
-                                            `${count} / ${Number(total).toLocaleString(undefined, { maximumFractionDigits: 8 })}`,
+                                            String(count),
                                         ),
                                         // Operations (left; no wrap)
                                         h(

@@ -13,4 +13,4 @@ class UncleHeader(LbeSchema):
     parent_block: HexBytes
     slot: int
     block_root: HexBytes
-    leader_key: HexBytes
+    reward_commitment: HexBytes

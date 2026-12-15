@@ -30,7 +30,7 @@ def inscribe(channel: bytes, text: bytes = b"hello") -> dict:
             "parent": b"\0" * 32,
             "signer": b"\1" * 32,
         },
-        "proof": {"type": "Ed25519", "signature": b"\2" * 64},
+        "proof": {"type": "ChannelInscribe", "signature": b"\2" * 64, "step_proofs": []},
     }
 
 
@@ -39,11 +39,11 @@ def config(channel: bytes) -> dict:
         "content": {
             "type": "ChannelConfig",
             "channel": channel,
+            "parent": b"\0" * 32,
             "keys": [b"\3" * 32],
             "posting_timeframe": 1,
             "posting_timeout": 1,
             "configuration_threshold": 1,
-            "transfer_threshold": 1,
         },
         "proof": {"type": "ChannelMultiSig", "signatures": []},
     }
@@ -51,8 +51,14 @@ def config(channel: bytes) -> dict:
 
 def transfer() -> dict:
     return {
-        "content": {"type": "LedgerTransfer", "inputs": [b"\4" * 32], "outputs": []},
-        "proof": {"type": "Zk", "signature": b"\5" * 128},
+        "content": {
+            "type": "LedgerTransfer",
+            "inputs": [b"\4" * 32],
+            "outputs": [],
+            "commitment_merkle_root": b"\6" * 32,
+            "excess_value": 0,
+        },
+        "proof": {"type": "ZkTransfer", "proof": b"\5" * 128},
     }
 
 
@@ -67,7 +73,7 @@ def make_block(hash: bytes, parent: bytes, slot: int, transactions: list[Transac
         slot=slot,
         block_root=b"\x00" * 32,
         proof_of_leadership=Groth16ProofOfLeadership(
-            entropy_contribution=b"\x00" * 32, leader_key=b"\x00" * 32, proof=b"\x00" * 32, voucher_cm=b"\x00" * 32
+            entropy_contribution=b"\x00" * 32, proof=b"\x00" * 32, reward_commitment=b"\x00" * 32, reward_value=0
         ),
         transactions=transactions,
     )

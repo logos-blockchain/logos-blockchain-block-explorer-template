@@ -1,7 +1,7 @@
-"""Tests for node API serializers against the current (0.3.0-rc.2) wire format.
+"""Tests for node API serializers against the node 0.5.0 wire format.
 
-block_new_format.json is a real block captured from a node; the per-op tests
-patch its first transaction with the payload under test.
+block_0.5.0.json is a real devnet block (a PoW reward claim and a transfer);
+the per-op tests patch its transaction with the payload under test.
 """
 
 import json
@@ -16,19 +16,36 @@ from node.api.serializers.fields import bytes_from_hex_or_intarray
 from node.api.serializers.info import InfoSerializer
 from node.api.serializers.operation import (
     ChannelConfigOpSerializer,
+    ChannelInscribeOpSerializer,
     ClaimPowRewardOpSerializer,
-    LeaderClaimOpSerializer,
+    LedgerOpSerializer,
     SDPDeclareOpSerializer,
     UnknownOpSerializer,
 )
-from node.api.serializers.proof import Ed25519SignatureSerializer, NoneProofSerializer
+from node.api.serializers.proof import NoneProofSerializer, ZkTransferProofSerializer
 
 FIXTURES = Path(__file__).parent / "fixtures"
+ZK_PROOF = {"pi_a": "01" * 32, "pi_b": "02" * 64, "pi_c": "03" * 32}
 
 
 @pytest.fixture
 def block() -> dict:
-    return json.loads((FIXTURES / "block_new_format.json").read_text())
+    return json.loads((FIXTURES / "block_0.5.0.json").read_text())
+
+
+def with_op(block: dict, opcode: int, payload: dict, proof) -> dict:
+    tx = block["transactions"][0]
+    tx["mantle_tx"]["ops"] = [{"opcode": opcode, "payload": payload}]
+    tx["ops_proofs"] = [proof]
+    return block
+
+
+def op_of(block: dict):
+    return BlockSerializer.model_validate(block).transactions[0].transaction.ops[0]
+
+
+def operation_of(block: dict):
+    return BlockSerializer.model_validate(block).transactions[0].into_transaction().operations[0]
 
 
 class TestInfoNormalization:
@@ -106,24 +123,33 @@ class TestBlockParsing:
         expected = bytes.fromhex(block["transactions"][0]["mantle_tx"]["hash"])
         assert tx.hash == expected
 
-    def test_inscription_decodes_from_hex(self, block):
-        parsed = BlockSerializer.model_validate(block)
-        op = parsed.transactions[0].transaction.ops[0]
-        raw_hex = block["transactions"][0]["mantle_tx"]["ops"][0]["payload"]["inscription"]
-        assert op.inscription == bytes.fromhex(raw_hex)
-        # Sequencer inscriptions reference LEZ program accounts.
-        assert b"/LEZ/" in op.inscription
+    def test_leader_proof(self, block):
+        parsed = BlockSerializer.model_validate(block).into_block()
+        proof = block["header"]["proof_of_leadership"]
+        assert parsed.proof_of_leadership.reward_commitment == bytes.fromhex(proof["reward_commitment"])
+        assert parsed.proof_of_leadership.reward_value == proof["reward_value"]
 
-    def test_ed25519_proof_from_hex(self, block):
+    def test_real_ops(self, block):
         parsed = BlockSerializer.model_validate(block)
-        proof = parsed.transactions[0].operations_proofs[0]
-        assert isinstance(proof, Ed25519SignatureSerializer)
-        assert len(proof.root) == 64
+        claim, transfer = parsed.transactions[0].transaction.ops
+        assert isinstance(claim, ClaimPowRewardOpSerializer)
+        assert isinstance(transfer, LedgerOpSerializer)
+        claim_proof, transfer_proof = parsed.transactions[0].operations_proofs
+        assert isinstance(claim_proof, NoneProofSerializer)
+        assert isinstance(transfer_proof, ZkTransferProofSerializer)
 
     def test_into_block_roundtrip(self, block):
         parsed = BlockSerializer.model_validate(block).into_block()
         assert parsed.hash == bytes.fromhex(block["header"]["id"])
-        assert parsed.transactions[0].operations[0].content.type == "ChannelInscribe"
+        claim, transfer = parsed.transactions[0].operations
+        assert claim.content.type == "ClaimPowReward"
+        assert claim.proof.type == "None"
+        assert transfer.content.type == "LedgerTransfer"
+        assert transfer.proof.type == "ZkTransfer"
+        assert len(transfer.proof.proof) == 128
+        payload = block["transactions"][0]["mantle_tx"]["ops"][1]["payload"]
+        assert transfer.content.outputs == [bytes.fromhex(c) for c in payload["outputs"]]
+        assert transfer.content.excess_value == payload["excess_value"]
 
     def test_missing_header_id_is_rejected(self, block):
         del block["header"]["id"]
@@ -149,108 +175,129 @@ class TestUnknownOps:
         assert content.opcode == 99
         assert content.raw_payload is not None  # raw payload preserved verbatim
 
-    def test_unknown_op_with_noproof_is_preserved_not_fatal(self, block):
-        # A malformed op payload plus the legacy "NoProof" marker must not
-        # break ingestion: the op degrades to UnknownOp, the proof to None.
-        tx = block["transactions"][0]
-        tx["mantle_tx"]["ops"][0] = {"opcode": 48, "payload": {"rewards_root": "aa" * 32}}
-        tx["ops_proofs"][0] = "NoProof"
-        parsed = BlockSerializer.model_validate(block)
-        operation = parsed.transactions[0].into_transaction().operations[0]
+    def test_malformed_op_is_preserved_not_fatal(self, block):
+        operation = operation_of(with_op(block, 48, {"rewards_root": "aa" * 32}, {"None": None}))
         assert operation.content.type == "UnknownOp"
         assert operation.content.opcode == 48
         assert operation.proof.type == "None"
 
     def test_unknown_tagged_proof_is_preserved_not_fatal(self, block):
-        tx = block["transactions"][0]
-        tx["ops_proofs"][0] = {"FutureProof": {"bytes": "aa"}}
-        parsed = BlockSerializer.model_validate(block)
-        operation = parsed.transactions[0].into_transaction().operations[0]
+        block["transactions"][0]["ops_proofs"][0] = {"FutureProof": {"bytes": "aa"}}
+        operation = operation_of(block)
         assert operation.proof.type == "Unknown"
         assert operation.proof.raw == {"FutureProof": {"bytes": "aa"}}
 
 
-class TestChannelConfigOp:
-    """Opcode 16 is ChannelConfig on 0.2.x nodes (previously set-keys)."""
-
-    def test_channel_config_parses(self, block):
+class TestChannelOps:
+    def test_channel_config(self, block):
         payload = {
             "channel": "ab" * 32,
+            "parent": "00" * 32,
             "keys": ["cd" * 32],
             "posting_timeframe": 10,
             "posting_timeout": 20,
             "configuration_threshold": 1,
-            "transfer_threshold": 2,
         }
-        tx = block["transactions"][0]
-        tx["mantle_tx"]["ops"] = [{"opcode": 16, "payload": payload}]
-        tx["ops_proofs"] = [
-            {"ChannelMultiSigProof": {"signatures": [{"signature": "ee" * 64, "channel_key_index": 0}]}}
-        ]
-        parsed = BlockSerializer.model_validate(block)
-        op = parsed.transactions[0].transaction.ops[0]
-        assert isinstance(op, ChannelConfigOpSerializer)
-        assert op.channel == bytes.fromhex(payload["channel"])
-        assert op.transfer_threshold == 2
-        operation = parsed.transactions[0].into_transaction().operations[0]
+        proof = {"ChannelMultiSigProof": {"signatures": [{"signature": "ee" * 64, "channel_key_index": 0}]}}
+        block = with_op(block, 16, payload, proof)
+        assert isinstance(op_of(block), ChannelConfigOpSerializer)
+        operation = operation_of(block)
         assert operation.content.type == "ChannelConfig"
+        assert operation.content.parent == b"\x00" * 32
         assert operation.proof.type == "ChannelMultiSig"
         assert operation.proof.signatures[0].channel_key_index == 0
 
-
-class TestNewOps:
-    """Ops introduced with the 0.2.x wire format."""
-
-    def test_leader_claim_with_poc_proof(self, block):
-        tx = block["transactions"][0]
-        tx["mantle_tx"]["ops"] = [
-            {"opcode": 48, "payload": {"rewards_root": "aa" * 32, "voucher_nullifier": "bb" * 32, "pk": "cc" * 32}}
-        ]
-        tx["ops_proofs"] = [{"PoC": {"proof": "dd" * 128}}]
-        parsed = BlockSerializer.model_validate(block)
-        op = parsed.transactions[0].transaction.ops[0]
-        assert isinstance(op, LeaderClaimOpSerializer)
-        operation = parsed.transactions[0].into_transaction().operations[0]
-        assert operation.content.type == "LeaderClaim"
-        assert operation.content.pk == bytes.fromhex("cc" * 32)
-        assert operation.proof.type == "PoC"
-        assert len(operation.proof.proof) == 128
+    def test_channel_inscribe_with_mini_blocks(self, block):
+        step = {
+            "inputs": ["aa" * 32],
+            "outputs": ["bb" * 32],
+            "commitment_merkle_root": "cc" * 32,
+            "inscription": "68690a",
+        }
+        payload = {
+            "channel_id": "01" * 32,
+            "inscription": "68656c6c6f",
+            "parent": "02" * 32,
+            "signer": "03" * 32,
+            "mini_blocks": [[step, step]],
+        }
+        proof = {"ChannelInscribe": {"signature": "04" * 64, "step_proofs": [ZK_PROOF, ZK_PROOF]}}
+        block = with_op(block, 17, payload, proof)
+        assert isinstance(op_of(block), ChannelInscribeOpSerializer)
+        operation = operation_of(block)
+        assert operation.content.inscription == b"hello"
+        assert operation.content.mini_blocks[0][1].outputs == [bytes.fromhex("bb" * 32)]
+        assert operation.proof.type == "ChannelInscribe"
+        assert len(operation.proof.step_proofs) == 2
+        dumped = operation.model_dump(mode="json")
+        assert dumped["content"]["mini_blocks"][0][0]["inscription"] == "68690a"
 
     @pytest.mark.parametrize(
         ("opcode", "payload", "expected_type"),
         [
-            (18, {"channel_id": "aa" * 32, "inputs": ["bb" * 32], "metadata": "beef"}, "ChannelDeposit"),
-            (19, {"channel_id": "aa" * 32, "inputs": ["bb" * 32]}, "ChannelWithdraw"),
             (
-                20,
-                {"channel_id": "aa" * 32, "inputs": ["bb" * 32], "outputs": [{"value": 7, "pk": "cc" * 32}]},
-                "ChannelTransfer",
+                18,
+                {
+                    "channel_id": "aa" * 32,
+                    "inputs": ["bb" * 32],
+                    "outputs": ["cc" * 32],
+                    "commitment_merkle_root": "dd" * 32,
+                    "excess_value": 3,
+                    "metadata": [190, 239],
+                },
+                "ChannelDeposit",
             ),
-            (33, {"declaration_id": "aa" * 32, "nonce": 4, "locked_note_id": "bb" * 32}, "SDPWithdraw"),
+            (
+                19,
+                {"channel_id": "aa" * 32, "inputs": ["bb" * 32], "outputs": [], "commitment_merkle_root": "dd" * 32},
+                "ChannelWithdraw",
+            ),
         ],
-        ids=["deposit", "withdraw", "channel-transfer", "sdp-withdraw"],
+        ids=["deposit", "withdraw"],
     )
-    def test_new_op_parses(self, block, opcode, payload, expected_type):
-        tx = block["transactions"][0]
-        tx["mantle_tx"]["ops"] = [{"opcode": opcode, "payload": payload}]
-        tx["ops_proofs"] = [{"Ed25519Sig": "ee" * 64}]
-        parsed = BlockSerializer.model_validate(block)
-        content = parsed.transactions[0].into_transaction().operations[0].content
+    def test_channel_note_ops(self, block, opcode, payload, expected_type):
+        content = operation_of(with_op(block, opcode, payload, {"ZkTransfer": ZK_PROOF})).content
         assert content.type == expected_type
+        assert content.inputs == [bytes.fromhex("bb" * 32)]
 
 
-class TestNode030WireFormat:
-    """Changes introduced with node 0.3.0-rc.2 (devnet reset of 2026-09)."""
+class TestSdpOps:
+    def test_sdp_declare(self, block):
+        payload = {
+            "service_type": "BN",
+            "locators": ["/ip4/127.0.0.1/udp/3000/quic-v1"],
+            "provider_id": "aa" * 32,
+            "zk_id": "bb" * 32,
+            "note_pk": "cc" * 32,
+            "note_stake_pk": "dd" * 32,
+            "inputs": ["ee" * 32],
+            "commitment_merkle_root": "ff" * 32,
+            "amount": 1000,
+        }
+        proof = {"ZkAndEd25519Sigs": {"zk_proof": ZK_PROOF, "ed25519_sig": "04" * 64}}
+        block = with_op(block, 32, payload, proof)
+        assert isinstance(op_of(block), SDPDeclareOpSerializer)
+        operation = operation_of(block)
+        assert operation.content.type == "SDPDeclare"
+        assert operation.content.note_pk == bytes.fromhex("cc" * 32)
+        assert operation.content.amount == 1000
+        assert operation.proof.type == "ZkAndEd25519"
+        assert len(operation.proof.zk_proof) == 128
 
-    def test_header_body_root_is_accepted(self, block):
-        # 0.3.0 renamed block_root -> body_root and added uncle_headers.
-        header = block["header"]
-        header["body_root"] = header.pop("block_root")
-        block["uncle_headers"] = []
-        parsed = BlockSerializer.model_validate(block)
-        assert parsed.header.block_root == bytes.fromhex(header["body_root"])
-        assert parsed.into_block().block_root == bytes.fromhex(header["body_root"])
+    def test_sdp_withdraw(self, block):
+        payload = {
+            "declaration_id": "aa" * 32,
+            "service_note_nullifier": "bb" * 32,
+            "outputs": ["cc" * 32],
+            "excess_value": 5,
+        }
+        content = operation_of(with_op(block, 33, payload, {"ZkTransfer": ZK_PROOF})).content
+        assert content.type == "SDPWithdraw"
+        assert content.service_note_nullifier == bytes.fromhex("bb" * 32)
+        assert content.model_dump(mode="json")["outputs"] == ["cc" * 32]
 
+
+class TestUncles:
     def test_uncle_headers_are_kept(self, block):
         uncle_header = dict(block["header"], id="ab" * 32, slot=block["header"]["slot"] - 1)
         block["uncle_headers"] = [{"header": uncle_header, "signature": "cd" * 64}]
@@ -260,132 +307,10 @@ class TestNode030WireFormat:
         assert uncle.hash == bytes.fromhex("ab" * 32)
         assert uncle.slot == block["header"]["slot"] - 1
         assert uncle.parent_block == bytes.fromhex(block["header"]["parent_block"])
-        assert uncle.leader_key == bytes.fromhex(block["header"]["proof_of_leadership"]["leader_key"])
+        assert uncle.reward_commitment == bytes.fromhex(block["header"]["proof_of_leadership"]["reward_commitment"])
         # Round-trips through the JSON column shape.
         assert parsed.model_dump(mode="json")["uncles"][0]["hash"] == "ab" * 32
 
-    def test_block_without_uncle_headers_has_none(self, block):
-        assert "uncle_headers" not in block  # pre-0.3.0 fixture
+    def test_block_without_uncles_has_none(self, block):
+        block["uncle_headers"] = []
         assert BlockSerializer.model_validate(block).into_block().uncles == []
-
-    def test_header_legacy_block_root_still_accepted(self, block):
-        assert BlockSerializer.model_validate(block).header.block_root == bytes.fromhex(block["header"]["block_root"])
-
-    def test_claim_pow_reward_with_none_proof(self, block):
-        tx = block["transactions"][0]
-        tx["mantle_tx"]["ops"] = [
-            {
-                "opcode": 64,
-                "payload": {
-                    "epoch_nonce": "aa" * 32,
-                    "block_hash": list(range(32)),  # plain [u8; 32] serializes as an int array
-                    "public_key": "cc" * 32,
-                },
-            }
-        ]
-        tx["ops_proofs"] = [{"None": None}]
-        parsed = BlockSerializer.model_validate(block)
-        op = parsed.transactions[0].transaction.ops[0]
-        assert isinstance(op, ClaimPowRewardOpSerializer)
-        assert isinstance(parsed.transactions[0].operations_proofs[0], NoneProofSerializer)
-        operation = parsed.transactions[0].into_transaction().operations[0]
-        assert operation.content.type == "ClaimPowReward"
-        assert operation.content.block_hash == bytes(range(32))
-        assert operation.content.public_key == bytes.fromhex("cc" * 32)
-        assert operation.proof.type == "None"
-        # Round-trips through the JSON column representation.
-        dumped = operation.model_dump(mode="json")
-        assert dumped["content"]["block_hash"] == bytes(range(32)).hex()
-        assert dumped["proof"] == {"type": "None"}
-
-    @pytest.mark.parametrize("field", ["service_note_id", "locked_note_id"], ids=["0.3.0", "0.2.x"])
-    def test_sdp_declare_note_field_rename(self, block, field):
-        tx = block["transactions"][0]
-        tx["mantle_tx"]["ops"] = [
-            {
-                "opcode": 32,
-                "payload": {
-                    "service_type": "BN",
-                    "locators": ["/ip4/127.0.0.1/udp/3000/quic-v1"],
-                    "provider_id": "aa" * 32,
-                    "zk_id": "bb" * 32,
-                    field: "cc" * 32,
-                },
-            }
-        ]
-        tx["ops_proofs"] = [
-            {
-                "ZkAndEd25519Sigs": {
-                    "zk_sig": {"pi_a": "01" * 32, "pi_b": "02" * 64, "pi_c": "03" * 32},
-                    "ed25519_sig": "04" * 64,
-                }
-            }
-        ]
-        parsed = BlockSerializer.model_validate(block)
-        assert isinstance(parsed.transactions[0].transaction.ops[0], SDPDeclareOpSerializer)
-        content = parsed.transactions[0].into_transaction().operations[0].content
-        assert content.type == "SDPDeclare"
-        assert content.service_note_id == bytes.fromhex("cc" * 32)
-        assert content.model_dump(mode="json")["service_note_id"] == "cc" * 32
-
-    @pytest.mark.parametrize("field", ["service_note_id", "locked_note_id"], ids=["0.3.0", "0.2.x"])
-    def test_sdp_withdraw_note_field_rename(self, block, field):
-        tx = block["transactions"][0]
-        tx["mantle_tx"]["ops"] = [
-            {"opcode": 33, "payload": {"declaration_id": "aa" * 32, "nonce": 4, field: "bb" * 32}}
-        ]
-        tx["ops_proofs"] = [{"ZkSig": {"pi_a": "01" * 32, "pi_b": "02" * 64, "pi_c": "03" * 32}}]
-        content = BlockSerializer.model_validate(block).transactions[0].into_transaction().operations[0].content
-        assert content.type == "SDPWithdraw"
-        assert content.service_note_id == bytes.fromhex("bb" * 32)
-
-    def test_channel_config_parent(self, block):
-        payload = {
-            "channel": "ab" * 32,
-            "parent": "00" * 32,
-            "keys": ["cd" * 32],
-            "posting_timeframe": 10,
-            "posting_timeout": 20,
-            "configuration_threshold": 1,
-            "transfer_threshold": 2,
-        }
-        tx = block["transactions"][0]
-        tx["mantle_tx"]["ops"] = [{"opcode": 16, "payload": payload}]
-        tx["ops_proofs"] = [{"ChannelMultiSigProof": {"signatures": []}}]
-        content = BlockSerializer.model_validate(block).transactions[0].into_transaction().operations[0].content
-        assert content.type == "ChannelConfig"
-        assert content.parent == b"\x00" * 32
-
-    def test_legacy_db_rows_without_new_fields_still_load(self):
-        from models.transactions.operations.operation import Operation
-
-        legacy_config = Operation.model_validate(
-            {
-                "content": {
-                    "type": "ChannelConfig",
-                    "channel": "ab" * 32,
-                    "keys": [],
-                    "posting_timeframe": 1,
-                    "posting_timeout": 1,
-                    "configuration_threshold": 1,
-                    "transfer_threshold": 1,
-                },
-                "proof": {"type": "ChannelMultiSig", "signatures": []},
-            }
-        )
-        assert legacy_config.content.parent is None
-
-        legacy_declare = Operation.model_validate(
-            {
-                "content": {
-                    "type": "SDPDeclare",
-                    "service_type": "BN",
-                    "locators": [],
-                    "provider_id": "aa" * 32,
-                    "zk_id": "bb" * 32,
-                    "locked_note_id": "cc" * 32,
-                },
-                "proof": {"type": "Zk", "signature": "00"},
-            }
-        )
-        assert legacy_declare.content.service_note_id == bytes.fromhex("cc" * 32)
