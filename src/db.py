@@ -439,6 +439,10 @@ class Database:
         """The latest canonical stamp; a stream started from here sees only future changes."""
         return self.conn.execute("SELECT MAX(canonical_seq) FROM block").fetchone()[0] or 0
 
+    def max_height(self) -> int:
+        """Height of the highest stored block, canonical or not; 0 when there is none."""
+        return self.conn.execute("SELECT MAX(height) FROM block").fetchone()[0] or 0
+
     def paginated_blocks(self, page: int, page_size: int) -> Tuple[List[Block], int]:
         """Canonical blocks, newest first and without their transactions, plus the canonical chain length.
 
