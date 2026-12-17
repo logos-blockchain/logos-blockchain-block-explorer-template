@@ -625,3 +625,43 @@ tr.ph td {
     letter-spacing: normal;
     font-size: 11px;
 }
+
+/* ---------- Indexing page ---------- */
+
+.indexing {
+    margin-top: 16px;
+    padding: 6px 16px 10px;
+}
+
+.indexing-step {
+    font-weight: 600;
+}
+
+.progress {
+    height: 14px;
+    border: 1px solid var(--rule);
+    background: var(--panel);
+}
+
+.progress-fill {
+    height: 100%;
+    background: var(--ok);
+    transition: width 400ms linear;
+}
+
+.indexing-count {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 6px;
+}
+
+.indexing-percent {
+    color: var(--ok);
+}
+
+.indexing-note {
+    color: var(--muted);
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}

@@ -27,11 +27,14 @@ const CHANNELS_LIST = (limit, opsLimit) =>
 const CHANNEL_DETAIL_BY_ID = (channelId, page, pageSize) =>
     `${joinUrl(API_PREFIX, 'channels', encodeHash(channelId))}?${query({ page, 'page-size': pageSize })}`;
 
+const SYNC_STATUS = joinUrl(API_PREFIX, 'sync');
+
 const NOTE_SEARCH = (noteId) => joinUrl(API_PREFIX, 'notes', encodeHash(noteId));
 const KEY_SEARCH = (publicKey) => joinUrl(API_PREFIX, 'keys', encodeHash(publicKey));
 
 export const API = {
     LIVE_STREAM,
+    SYNC_STATUS,
     CHANNELS_LIST,
     CHANNEL_DETAIL_BY_ID,
     NOTE_SEARCH,

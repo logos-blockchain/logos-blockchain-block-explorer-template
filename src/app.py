@@ -10,7 +10,7 @@ from starlette.routing import Mount, Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from api.http import ChainETag
-from api.v1 import blocks, channels, health, live, references, transactions
+from api.v1 import blocks, channels, health, live, references, sync, transactions
 from core.notifier import ChainNotifier
 from core.settings import Settings
 from db import Database
@@ -33,6 +33,7 @@ ROUTES = [
     Route("/api/v1/stream", live.stream),
     Route("/api/v1/health/stream", health.stream, methods=["GET", "HEAD"]),
     Route("/api/v1/health", health.get, methods=["GET", "HEAD"]),
+    Route("/api/v1/sync", sync.get, methods=["GET", "HEAD"]),
     Route("/api/v1/transactions/stream", transactions.stream),
     Route("/api/v1/transactions/list", transactions.list_transactions),
     Route("/api/v1/transactions/{transaction_hash}", transactions.get),
