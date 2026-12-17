@@ -55,13 +55,12 @@ export const opLabel = (op) => op?.content?.type ?? op?.type ?? 'op';
 /** "posting_timeframe" -> "Posting Timeframe" */
 export const fieldLabel = (key) => key.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 
-/** Outputs of every LedgerTransfer op in a transaction, with their count and total value. */
+/** Output note commitments of every LedgerTransfer op in a transaction, with their count. */
 export function transferOutputs(ops) {
     const outputs = [];
     for (const op of Array.isArray(ops) ? ops : []) {
         const content = op?.content ?? op;
         if (content?.type === 'LedgerTransfer' && Array.isArray(content.outputs)) outputs.push(...content.outputs);
     }
-    const total = outputs.reduce((sum, note) => sum + toNumber(note?.value), 0);
-    return { outputs, count: outputs.length, total };
+    return { outputs, count: outputs.length };
 }

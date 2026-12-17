@@ -8,7 +8,7 @@ import { navigateTo } from '../lib/utils.js';
 const KEY_HEX_LENGTH = 64;
 
 export const SEARCH_KINDS = {
-    note: { label: 'Note id', page: PAGE.NOTE_DETAIL },
+    note: { label: 'Note nullifier or commitment', page: PAGE.NOTE_DETAIL },
     public_key: { label: 'Public key', page: PAGE.KEY_DETAIL },
 };
 

@@ -7,12 +7,12 @@ import { shortenHex } from '../lib/utils.js';
 import SearchBar, { SEARCH_KINDS } from '../components/SearchBar.js';
 
 const KINDS = {
-    note: { search: API.NOTE_SEARCH, empty: 'No transactions spend this note.' },
+    note: { search: API.NOTE_SEARCH, empty: 'No transactions name this note.' },
     public_key: {
         search: API.KEY_SEARCH,
         empty: 'No transactions name this public key.',
-        // Spends carry only note ids, which the explorer cannot tie back to their owner's key.
-        caveat: "Lists notes sent to this key and ops it signed or claimed, not spends of the key's notes.",
+        // Notes are named only by nullifier or commitment, never by their owner's key.
+        caveat: 'Lists ops this key signed, declared or claimed with, not the notes it owns.',
     },
 };
 

@@ -1,11 +1,10 @@
 from enum import Enum
 from typing import Any, List, Literal, Optional
 
-from pydantic import AliasChoices, Field
+from pydantic import Field
 
 from core.models import LbeSchema
 from core.types import HexBytes
-from models.transactions.notes import Note
 
 
 class LbeContent(LbeSchema):
@@ -15,7 +14,16 @@ class LbeContent(LbeSchema):
 class LedgerTransfer(LbeContent):
     type: Literal["LedgerTransfer"] = "LedgerTransfer"
     inputs: List[HexBytes]
-    outputs: List[Note]
+    outputs: List[HexBytes]
+    commitment_merkle_root: HexBytes
+    excess_value: int
+
+
+class ChannelStep(LbeSchema):
+    inputs: List[HexBytes]
+    outputs: List[HexBytes]
+    commitment_merkle_root: HexBytes
+    inscription: HexBytes
 
 
 class ChannelInscribe(LbeContent):
@@ -24,24 +32,26 @@ class ChannelInscribe(LbeContent):
     inscription: HexBytes
     parent: HexBytes
     signer: HexBytes
+    mini_blocks: List[List[ChannelStep]] = Field(default_factory=list)
 
 
 class ChannelConfig(LbeContent):
     type: Literal["ChannelConfig"] = "ChannelConfig"
     channel: HexBytes
-    # Config-chain parent, added in node 0.3.0. None for rows ingested from older nodes.
-    parent: Optional[HexBytes] = None
+    parent: HexBytes
     keys: List[HexBytes]
     posting_timeframe: int
     posting_timeout: int
     configuration_threshold: int
-    transfer_threshold: int
 
 
 class ChannelDeposit(LbeContent):
     type: Literal["ChannelDeposit"] = "ChannelDeposit"
     channel_id: HexBytes
     inputs: List[HexBytes]
+    outputs: List[HexBytes]
+    commitment_merkle_root: HexBytes
+    excess_value: int
     metadata: HexBytes
 
 
@@ -49,13 +59,8 @@ class ChannelWithdraw(LbeContent):
     type: Literal["ChannelWithdraw"] = "ChannelWithdraw"
     channel_id: HexBytes
     inputs: List[HexBytes]
-
-
-class ChannelTransfer(LbeContent):
-    type: Literal["ChannelTransfer"] = "ChannelTransfer"
-    channel_id: HexBytes
-    inputs: List[HexBytes]
-    outputs: List[Note]
+    outputs: List[HexBytes]
+    commitment_merkle_root: HexBytes
 
 
 class SDPDeclareServiceType(Enum):
@@ -68,15 +73,19 @@ class SDPDeclare(LbeContent):
     locators: List[str]
     provider_id: HexBytes
     zk_id: HexBytes
-    # Renamed from locked_note_id in node 0.3.0; the alias keeps older DB rows loading.
-    service_note_id: HexBytes = Field(validation_alias=AliasChoices("service_note_id", "locked_note_id"))
+    note_pk: HexBytes
+    note_stake_pk: HexBytes
+    inputs: List[HexBytes]
+    commitment_merkle_root: HexBytes
+    amount: int
 
 
 class SDPWithdraw(LbeContent):
     type: Literal["SDPWithdraw"] = "SDPWithdraw"
     declaration_id: HexBytes
-    nonce: int
-    service_note_id: HexBytes = Field(validation_alias=AliasChoices("service_note_id", "locked_note_id"))
+    service_note_nullifier: HexBytes
+    outputs: List[HexBytes]
+    excess_value: int
 
 
 class SDPActive(LbeContent):
@@ -86,20 +95,13 @@ class SDPActive(LbeContent):
     metadata: Optional[Any] = None
 
 
-class LeaderClaim(LbeContent):
-    type: Literal["LeaderClaim"] = "LeaderClaim"
-    rewards_root: HexBytes
-    voucher_nullifier: HexBytes
-    pk: HexBytes
-
-
 class ClaimPowReward(LbeContent):
-    """Redeems a proof-of-work reward ticket (node 0.3.0+). Carries no proof."""
+    """Redeems a proof-of-work reward ticket. Carries no proof."""
 
     type: Literal["ClaimPowReward"] = "ClaimPowReward"
-    epoch_nonce: HexBytes
     block_hash: HexBytes
     public_key: HexBytes
+    nonce: HexBytes
 
 
 class UnknownOp(LbeContent):
@@ -120,11 +122,9 @@ OperationContent = (
     | ChannelConfig
     | ChannelDeposit
     | ChannelWithdraw
-    | ChannelTransfer
     | SDPDeclare
     | SDPWithdraw
     | SDPActive
-    | LeaderClaim
     | ClaimPowReward
     | UnknownOp
 )

@@ -36,7 +36,7 @@ class BlockSerializer(LbeSerializer):
                         "parent_block": uncle.header.parent_block,
                         "slot": uncle.header.slot,
                         "block_root": uncle.header.block_root,
-                        "leader_key": uncle.header.proof_of_leadership.leader_key,
+                        "reward_commitment": uncle.header.proof_of_leadership.reward_commitment,
                     }
                     for uncle in self.uncle_headers
                 ],
