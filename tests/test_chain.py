@@ -21,7 +21,7 @@ def make_block(hash: bytes, parent: bytes, slot: int) -> Block:
         slot=slot,
         block_root=b"\x00" * 32,
         proof_of_leadership=Groth16ProofOfLeadership(
-            entropy_contribution=b"\x00" * 32, leader_key=b"\x00" * 32, proof=b"\x00" * 32, voucher_cm=b"\x00" * 32
+            entropy_contribution=b"\x00" * 32, proof=b"\x00" * 32, reward_commitment=b"\x00" * 32, reward_value=0
         ),
     )
 
@@ -167,7 +167,13 @@ def test_set_tip_requires_stored_block(db):
 
 def test_block_round_trips_with_its_transactions(db):
     block = make_block(GENESIS, parent=b"\x00", slot=0)
-    content = {"type": "LedgerTransfer", "inputs": [b"\x0b" * 32], "outputs": []}
+    content = {
+        "type": "LedgerTransfer",
+        "inputs": [b"\x0b" * 32],
+        "outputs": [],
+        "commitment_merkle_root": b"\x0c" * 32,
+        "excess_value": 1,
+    }
     transfer = {"content": content, "proof": {"type": "None"}}
     block.transactions = [Transaction.model_validate({"hash": b"\x0a" * 32, "operations": [transfer]})]
     db.store_blocks([block])

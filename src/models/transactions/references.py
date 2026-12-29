@@ -8,13 +8,13 @@ if TYPE_CHECKING:
 
 ReferenceKind = Literal["note", "public_key"]
 
-# Fields that carry note ids or public keys, found structurally so new op types
-# reusing these names are picked up. Note ids appear only as spend references:
-# an output note carries its owner's key but no id (the id is a Poseidon hash
-# the explorer does not compute), so a key's spends cannot be traced to it.
-NOTE_FIELDS = ("inputs", "service_note_id")
+# Fields that carry note nullifiers, note commitments or public keys, found
+# structurally so new op types reusing these names are picked up. A spend names a
+# note by its nullifier and an output by its commitment, so the two sides of a
+# note cannot be linked, and neither names the note's owner.
+NOTE_FIELDS = ("inputs", "outputs", "service_note_nullifier")
 # provider_id is the SDP provider's Ed25519 key; zk_id its zk key.
-PUBLIC_KEY_FIELDS = ("signer", "keys", "pk", "public_key", "provider_id", "zk_id")
+PUBLIC_KEY_FIELDS = ("signer", "keys", "public_key", "provider_id", "zk_id", "note_pk", "note_stake_pk")
 
 
 class TransactionReference(LbeSchema):
@@ -55,5 +55,3 @@ def references_of(transaction: "Transaction") -> Iterator[TransactionReference]:
                     for item_index, item in enumerate(value):
                         if isinstance(item, bytes):
                             yield reference(kind, item, op_index, field, item_index)
-        for item_index, note in enumerate(getattr(content, "outputs", None) or []):
-            yield reference("public_key", note.public_key, op_index, "outputs", item_index)

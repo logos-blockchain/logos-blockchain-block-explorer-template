@@ -39,13 +39,12 @@ function formatOperationsPreview(ops) {
 
 function normalize(raw) {
     const ops = Array.isArray(raw?.operations) ? raw.operations : [];
-    const { count, total } = transferOutputs(ops);
+    const { count } = transferOutputs(ops);
     return {
         id: raw?.id ?? '',
         hash: raw?.hash ?? '',
         operations: ops,
         numberOfOutputs: count,
-        totalOutputValue: total,
     };
 }
 
@@ -136,7 +135,7 @@ export default function TransactionsTable({ live, onDisableLive }) {
     const renderRow = (tx, idx) => {
         const opsPreview = formatOperationsPreview(tx.operations);
         const fullPreview = Array.isArray(tx.operations) ? tx.operations.map(opPreview).join(', ') : '';
-        const outputsText = `${tx.numberOfOutputs} / ${tx.totalOutputValue.toLocaleString(undefined, { maximumFractionDigits: 8 })}`;
+        const outputsText = String(tx.numberOfOutputs);
 
         return h(
             'tr',
@@ -205,7 +204,7 @@ export default function TransactionsTable({ live, onDisableLive }) {
                     null,
                     h('col', { style: 'width:240px' }), // Hash
                     h('col', null), // Operations
-                    h('col', { style: 'width:200px' }), // Outputs (count / total)
+                    h('col', { style: 'width:200px' }), // Outputs
                 ),
                 h(
                     'thead',
@@ -215,7 +214,7 @@ export default function TransactionsTable({ live, onDisableLive }) {
                         null,
                         h('th', null, 'Hash'),
                         h('th', null, 'Operations'),
-                        h('th', null, 'Outputs (count / total)'),
+                        h('th', null, 'Outputs'),
                     ),
                 ),
                 h('tbody', null, ...rows),

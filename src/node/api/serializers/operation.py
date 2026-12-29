@@ -6,93 +6,92 @@ from pydantic import AliasChoices, BeforeValidator, Field
 from core.models import LbeSerializer
 from models.transactions.operations.contents import SDPDeclareServiceType
 from node.api.serializers.fields import BytesFromHex, BytesFromHexOrIntArray
-from node.api.serializers.note import NoteSerializer
 
 logger = logging.getLogger(__name__)
 
-# Mantle op opcodes (node 0.3.0-rc.2: core/src/mantle/ops/mod.rs).
+# Mantle op opcodes (node 0.5.0: core/src/mantle/ops/op.rs).
 OPCODE_TRANSFER = 0  # 0x00
 OPCODE_CHANNEL_CONFIG = 16  # 0x10
 OPCODE_CHANNEL_INSCRIBE = 17  # 0x11
 OPCODE_CHANNEL_DEPOSIT = 18  # 0x12
 OPCODE_CHANNEL_WITHDRAW = 19  # 0x13
-OPCODE_CHANNEL_TRANSFER = 20  # 0x14
 OPCODE_SDP_DECLARE = 32  # 0x20
 OPCODE_SDP_WITHDRAW = 33  # 0x21
 OPCODE_SDP_ACTIVE = 34  # 0x22
-OPCODE_LEADER_CLAIM = 48  # 0x30
-OPCODE_CLAIM_POW_REWARD = 64  # 0x40
+OPCODE_CLAIM_POW_REWARD = 48  # 0x30
 
 
 class LedgerOpSerializer(LbeSerializer):
-    """Mantle ledger op (opcode 0): consumes input notes and produces outputs."""
+    """Transfer op (opcode 0): spends notes by nullifier and creates note commitments."""
 
-    inputs: List[BytesFromHex] = Field(description="Input note IDs (Fr).")
-    outputs: List[NoteSerializer]
+    inputs: List[BytesFromHex] = Field(description="Input note nullifiers (Fr).")
+    outputs: List[BytesFromHex] = Field(description="Output note commitments (Fr).")
+    commitment_merkle_root: BytesFromHex = Field(description="Note commitment tree root the inputs are proven against.")
+    excess_value: int = Field(description="Inputs minus outputs, paid as fee.")
 
 
 class ChannelConfigOpSerializer(LbeSerializer):
-    """Channel config op (opcode 16): configures a channel's keys, timeframes and thresholds.
-
-    Replaces the pre-0.2.x set-keys op.
-    """
+    """Channel config op (opcode 16): configures a channel's keys, timeframes and threshold."""
 
     channel: BytesFromHexOrIntArray = Field(description="Channel ID.")
-    # Added in node 0.3.0: the config-chain parent (MsgId::root() for a first config).
-    parent: Optional[BytesFromHexOrIntArray] = Field(default=None, description="Parent config message id.")
+    parent: BytesFromHexOrIntArray = Field(description="Parent config message id.")
     keys: List[BytesFromHexOrIntArray] = Field(description="Channel signing public keys.")
     posting_timeframe: int = Field(description="Posting timeframe in slots (u32).")
     posting_timeout: int = Field(description="Posting timeout in slots (u32).")
     configuration_threshold: int = Field(description="Signatures required to reconfigure (u16).")
-    transfer_threshold: int = Field(description="Signatures required to transfer/withdraw (u16).")
+
+
+class ChannelStepSerializer(LbeSerializer):
+    """One step of a channel mini-block: a note transfer with its inscription."""
+
+    inputs: List[BytesFromHex] = Field(description="Input note nullifiers (Fr).")
+    outputs: List[BytesFromHex] = Field(description="Output note commitments (Fr).")
+    commitment_merkle_root: BytesFromHex = Field(description="Note commitment tree root.")
+    inscription: BytesFromHexOrIntArray = Field(description="Step inscription bytes.")
 
 
 class ChannelDepositOpSerializer(LbeSerializer):
-    """Channel deposit op (opcode 18): locks input notes into a channel."""
+    """Channel deposit op (opcode 18): moves notes into a channel."""
 
     channel_id: BytesFromHexOrIntArray = Field(description="Channel ID.")
-    inputs: List[BytesFromHex] = Field(description="Input note IDs (Fr).")
+    inputs: List[BytesFromHex] = Field(description="Input note nullifiers (Fr).")
+    outputs: List[BytesFromHex] = Field(description="Output note commitments (Fr).")
+    commitment_merkle_root: BytesFromHex = Field(description="Note commitment tree root.")
+    excess_value: int = Field(description="Inputs minus outputs.")
     metadata: BytesFromHexOrIntArray = Field(description="Deposit metadata bytes.")
 
 
 class ChannelWithdrawOpSerializer(LbeSerializer):
-    """Channel withdraw op (opcode 19): withdraws channel notes."""
+    """Channel withdraw op (opcode 19): moves notes out of a channel."""
 
     channel_id: BytesFromHexOrIntArray = Field(description="Channel ID.")
-    inputs: List[BytesFromHex] = Field(description="Input note IDs (Fr).")
-
-
-class ChannelTransferOpSerializer(LbeSerializer):
-    """Channel transfer op (opcode 20): transfers channel notes to new outputs."""
-
-    channel_id: BytesFromHexOrIntArray = Field(description="Channel ID.")
-    inputs: List[BytesFromHex] = Field(description="Input note IDs (Fr).")
-    outputs: List[NoteSerializer]
+    inputs: List[BytesFromHex] = Field(description="Input note nullifiers (Fr).")
+    outputs: List[BytesFromHex] = Field(description="Output note commitments (Fr).")
+    commitment_merkle_root: BytesFromHex = Field(description="Note commitment tree root.")
 
 
 class ChannelInscribeOpSerializer(LbeSerializer):
-    """Channel inscribe op (opcode 17): writes an inscription to a channel."""
+    """Channel inscribe op (opcode 17): writes an inscription and its mini-blocks to a channel."""
 
-    channel_id: BytesFromHex = Field(description="Channel ID in hex format.")
-    inscription: BytesFromHexOrIntArray = Field(
-        description="Inscription bytes (int array on older nodes, hex string on newer ones)."
-    )
-    parent: BytesFromHex = Field(description="Parent inscription hash in hex format.")
+    channel_id: BytesFromHexOrIntArray = Field(description="Channel ID.")
+    inscription: BytesFromHexOrIntArray = Field(description="Inscription bytes.")
+    parent: BytesFromHexOrIntArray = Field(description="Parent inscription message id.")
     signer: BytesFromHex = Field(description="Signer public key in hex format.")
+    mini_blocks: List[List[ChannelStepSerializer]] = Field(default_factory=list, description="Mini-blocks of steps.")
 
 
 class SDPDeclareOpSerializer(LbeSerializer):
-    """SDP declare op (opcode 32): registers a service provider."""
+    """SDP declare op (opcode 32): registers a service provider and locks its stake."""
 
     service_type: SDPDeclareServiceType
     locators: List[str] = Field(description="Multiaddr strings, e.g. /ip4/.../udp/.../quic-v1.")
     provider_id: BytesFromHex = Field(description="Provider ID in hex format.")
     zk_id: BytesFromHex = Field(description="ZK ID in hex format.")
-    # Node 0.3.0 renamed locked_note_id -> service_note_id.
-    service_note_id: BytesFromHex = Field(
-        validation_alias=AliasChoices("service_note_id", "locked_note_id"),
-        description="Service (stake) note ID in hex format.",
-    )
+    note_pk: BytesFromHex = Field(description="Key the service note and rewards are created under.")
+    note_stake_pk: BytesFromHex = Field(description="Staking key of the service note.")
+    inputs: List[BytesFromHex] = Field(description="Input note nullifiers (Fr).")
+    commitment_merkle_root: BytesFromHex = Field(description="Note commitment tree root.")
+    amount: int = Field(description="Stake locked in the service note.")
 
 
 class SDPActiveOpSerializer(LbeSerializer):
@@ -107,35 +106,24 @@ class SDPActiveOpSerializer(LbeSerializer):
 
 
 class SDPWithdrawOpSerializer(LbeSerializer):
-    """SDP withdraw op (opcode 33): withdraws a provider's locked stake."""
+    """SDP withdraw op (opcode 33): releases a provider's service note."""
 
     declaration_id: BytesFromHex = Field(description="Declaration ID in hex format.")
-    nonce: int = Field(description="Nonce in u64 format.")
-    # Node 0.3.0 renamed locked_note_id -> service_note_id.
-    service_note_id: BytesFromHex = Field(
-        validation_alias=AliasChoices("service_note_id", "locked_note_id"),
-        description="Service (stake) note ID in hex format.",
-    )
-
-
-class LeaderClaimOpSerializer(LbeSerializer):
-    """Leader claim op (opcode 48): claims a leader reward voucher."""
-
-    rewards_root: BytesFromHex = Field(description="Rewards merkle root (Fr).")
-    voucher_nullifier: BytesFromHex = Field(description="Voucher nullifier (Fr).")
-    pk: BytesFromHex = Field(description="Reward recipient ZK public key (Fr).")
+    service_note_nullifier: BytesFromHex = Field(description="Nullifier of the service note.")
+    outputs: List[BytesFromHex] = Field(description="Output note commitments (Fr).")
+    excess_value: int = Field(description="Service note value minus outputs.")
 
 
 class ClaimPowRewardOpSerializer(LbeSerializer):
-    """Claim PoW reward op (opcode 64, node 0.3.0+): redeems a mined puzzle ticket.
+    """Claim PoW reward op (opcode 48): redeems a mined puzzle ticket.
 
     Carries no proof (OpProof::None). `block_hash` is a plain [u8; 32] on the
     node, which serde emits as an int array; the Fr fields arrive as hex.
     """
 
-    epoch_nonce: BytesFromHexOrIntArray = Field(description="Epoch nonce the ticket was mined against (Fr).")
     block_hash: BytesFromHexOrIntArray = Field(description="Hash of the block the ticket was mined on.")
     public_key: BytesFromHexOrIntArray = Field(description="Reward recipient ZK public key (Fr).")
+    nonce: BytesFromHexOrIntArray = Field(description="Puzzle solution nonce (Fr).")
 
 
 class UnknownOpSerializer(LbeSerializer):
@@ -155,11 +143,9 @@ OPCODE_TO_SERIALIZER: dict[int, type] = {
     OPCODE_CHANNEL_INSCRIBE: ChannelInscribeOpSerializer,
     OPCODE_CHANNEL_DEPOSIT: ChannelDepositOpSerializer,
     OPCODE_CHANNEL_WITHDRAW: ChannelWithdrawOpSerializer,
-    OPCODE_CHANNEL_TRANSFER: ChannelTransferOpSerializer,
     OPCODE_SDP_DECLARE: SDPDeclareOpSerializer,
     OPCODE_SDP_WITHDRAW: SDPWithdrawOpSerializer,
     OPCODE_SDP_ACTIVE: SDPActiveOpSerializer,
-    OPCODE_LEADER_CLAIM: LeaderClaimOpSerializer,
     OPCODE_CLAIM_POW_REWARD: ClaimPowRewardOpSerializer,
 }
 
@@ -170,11 +156,9 @@ MantleOpSerializerVariants = Union[
     ChannelInscribeOpSerializer,
     ChannelDepositOpSerializer,
     ChannelWithdrawOpSerializer,
-    ChannelTransferOpSerializer,
     SDPDeclareOpSerializer,
     SDPWithdrawOpSerializer,
     SDPActiveOpSerializer,
-    LeaderClaimOpSerializer,
     ClaimPowRewardOpSerializer,
     UnknownOpSerializer,
 ]

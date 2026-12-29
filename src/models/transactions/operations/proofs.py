@@ -13,20 +13,21 @@ class Ed25519Signature(LbeSignature):
     signature: HexBytes
 
 
-class ZkSignature(LbeSignature):
-    type: Literal["Zk"] = "Zk"
-    signature: HexBytes
+class ZkTransferProof(LbeSignature):
+    type: Literal["ZkTransfer"] = "ZkTransfer"
+    proof: HexBytes
 
 
-class ZkAndEd25519Signature(LbeSignature):
+class ZkAndEd25519Proof(LbeSignature):
     type: Literal["ZkAndEd25519"] = "ZkAndEd25519"
-    zk_signature: HexBytes
+    zk_proof: HexBytes
     ed25519_signature: HexBytes
 
 
-class PoCSignature(LbeSignature):
-    type: Literal["PoC"] = "PoC"
-    proof: HexBytes
+class ChannelInscribeProof(LbeSignature):
+    type: Literal["ChannelInscribe"] = "ChannelInscribe"
+    signature: HexBytes
+    step_proofs: list[HexBytes]
 
 
 class IndexedSignature(LbeSchema):
@@ -58,9 +59,9 @@ class UnknownSignature(LbeSignature):
 
 OperationProof = (
     Ed25519Signature
-    | ZkSignature
-    | ZkAndEd25519Signature
-    | PoCSignature
+    | ZkTransferProof
+    | ZkAndEd25519Proof
+    | ChannelInscribeProof
     | ChannelMultiSignature
     | NoneProof
     | UnknownSignature

@@ -1,0 +1,91 @@
+{
+  "header": {
+    "id": "6029cf28793fb058333ff288e370d802c9df00a67a96ff1e59420a063cdfa0d5",
+    "parent_block": "4f8d554062b63d0bcec7ec6fdb7b6b457fcb5d270c6b723a29eebb8f80d6aabc",
+    "slot": 270681,
+    "body_root": "be5c74fd901ce6b2d65f0dc4e6cabac550e3837a94e971bfcdf69b2a6a6109f7",
+    "proof_of_leadership": {
+      "proof": "eef7d82a676c6c49f744561408bc5a85b90bad674d4fa0cead12f214a1b0c69d0c6b224474efc8c7ee683046591dd9994e73ffdf94950a8ba9a39fa4b0b8861681041ae7165984155e77dbe2b5b5b5e21f0dc41b4ea541d1208c25d2efed679f825a2b91df1beb0fa3f11563c82c946a4524ee26e12d249b6b046dc3c6d30214",
+      "entropy_contribution": "b99ad2e313a244f7c0c9fe3c6e763033a6e98fd6826c8c222f0d660708fc8823",
+      "reward_commitment": "5f3aba9cad21bbad9a4406c062c3e8f6a412ca8e980ecbba6e70e75c8b98312c",
+      "reward_value": 115892889
+    }
+  },
+  "uncle_headers": [],
+  "transactions": [
+    {
+      "mantle_tx": {
+        "hash": "379d5c1e96a677edd2961f7bd0b62164bf7246858674dcf80d759701c1e312c9",
+        "fork_digest": "8546f0f1c64f06b5d80eae12584b223c9f68581423b749b291909f737f94a181",
+        "ops": [
+          {
+            "opcode": 48,
+            "payload": {
+              "block_hash": [
+                19,
+                1,
+                205,
+                162,
+                31,
+                95,
+                0,
+                22,
+                62,
+                3,
+                198,
+                30,
+                92,
+                144,
+                85,
+                177,
+                56,
+                169,
+                37,
+                107,
+                114,
+                26,
+                233,
+                69,
+                135,
+                3,
+                49,
+                143,
+                95,
+                211,
+                5,
+                228
+              ],
+              "public_key": "7c99584c858d8bbcc7db60d06da6fe09fea3f8696ad3bf2797e45f2cf486c229",
+              "nonce": "f7090fac6eeccb2698e26883faf176315ae846ab095531aa52f998f5d45efa18"
+            }
+          },
+          {
+            "opcode": 0,
+            "payload": {
+              "inputs": [
+                "575a6d144a8d24fe3a3fceb753366a58ae74e16b30854b83c51858d3b9f7880a"
+              ],
+              "outputs": [
+                "d4256353e6a65b7b3e4759d42ee9bf7da4c7748c67312e049ab87d83da5dd20f"
+              ],
+              "commitment_merkle_root": "c7574d349cf48c064d2f187e75c0fe1e76dce74ca5b054d44b4cc6abaccc9b00",
+              "excess_value": 328509911
+            }
+          }
+        ]
+      },
+      "ops_proofs": [
+        {
+          "None": null
+        },
+        {
+          "ZkTransfer": {
+            "pi_a": "6d83cdbe6fb7298a5cbb8e97427e80b259ef417e947137aa5e43d759eeed211c",
+            "pi_b": "d0d4d55cfa41e02831c33bc063c1c872e2c23b08145b596aa8b421a91a30cb2a22f96bcb411bd5463449b0f4aaa027371f1a1818b2d9a59dad58580f5ef96cae",
+            "pi_c": "982c43d58fa5740c83150d92bdff237ad63fcdced0a38a1d903e2db9148c780c"
+          }
+        }
+      ]
+    }
+  ]
+}

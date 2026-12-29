@@ -14,18 +14,20 @@ KEY_BYTES = 32
 # Fields without an entry are labelled by their name.
 ROLE_LABELS = {
     ("LedgerTransfer", "inputs"): "transfer input",
-    ("ChannelDeposit", "inputs"): "deposit input",
-    ("ChannelWithdraw", "inputs"): "withdraw input",
-    ("ChannelTransfer", "inputs"): "channel transfer input",
-    ("SDPDeclare", "service_note_id"): "service note",
-    ("SDPWithdraw", "service_note_id"): "service note",
     ("LedgerTransfer", "outputs"): "transfer output",
-    ("ChannelTransfer", "outputs"): "channel transfer output",
+    ("ChannelDeposit", "inputs"): "deposit input",
+    ("ChannelDeposit", "outputs"): "deposit output",
+    ("ChannelWithdraw", "inputs"): "withdraw input",
+    ("ChannelWithdraw", "outputs"): "withdraw output",
+    ("SDPDeclare", "inputs"): "stake input",
+    ("SDPWithdraw", "service_note_nullifier"): "service note",
+    ("SDPWithdraw", "outputs"): "service note release",
     ("ChannelInscribe", "signer"): "inscription signer",
     ("ChannelConfig", "keys"): "channel key",
     ("SDPDeclare", "provider_id"): "SDP provider",
     ("SDPDeclare", "zk_id"): "SDP zk key",
-    ("LeaderClaim", "pk"): "leader claim",
+    ("SDPDeclare", "note_pk"): "service note key",
+    ("SDPDeclare", "note_stake_pk"): "service note staking key",
     ("ClaimPowReward", "public_key"): "PoW reward claimant",
 }
 

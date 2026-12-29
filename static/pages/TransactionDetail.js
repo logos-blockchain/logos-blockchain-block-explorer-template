@@ -78,8 +78,8 @@ function Summary({ tx }) {
     );
 }
 
-function InputsTable({ inputs }) {
-    if (!inputs?.length) return h('div', { style: 'color:var(--muted)' }, '—');
+function NotesTable({ notes, label }) {
+    if (!notes?.length) return h('div', { style: 'color:var(--muted)' }, '—');
 
     return h(
         'div',
@@ -93,11 +93,11 @@ function InputsTable({ inputs }) {
                 h('col', { style: 'width:80px' }), // #
                 h('col', null), // Value
             ),
-            h('thead', null, h('tr', null, h('th', { style: 'text-align:center;' }, '#'), h('th', null, 'Note ID'))),
+            h('thead', null, h('tr', null, h('th', { style: 'text-align:center;' }, '#'), h('th', null, label))),
             h(
                 'tbody',
                 null,
-                ...inputs.map((fr, i) =>
+                ...notes.map((fr, i) =>
                     h(
                         'tr',
                         { key: i },
@@ -129,70 +129,6 @@ function InputsTable({ inputs }) {
     );
 }
 
-function OutputsTable({ outputs }) {
-    if (!outputs?.length) return h('div', { style: 'color:var(--muted)' }, '—');
-
-    return h(
-        'div',
-        { class: 'table-wrapper', style: 'margin-top:6px;' },
-        h(
-            'table',
-            { class: 'table--transactions' },
-            h(
-                'colgroup',
-                null,
-                h('col', { style: 'width:80px' }), // #
-                h('col', null), // Public Key
-                h('col', { style: 'width:180px' }), // Value
-            ),
-            h(
-                'thead',
-                null,
-                h(
-                    'tr',
-                    null,
-                    h('th', { style: 'text-align:center;' }, '#'),
-                    h('th', null, 'Public Key'),
-                    h('th', { style: 'text-align:right;' }, 'Value'),
-                ),
-            ),
-            h(
-                'tbody',
-                null,
-                ...outputs.map((note, idx) =>
-                    h(
-                        'tr',
-                        { key: idx },
-                        h('td', { style: 'text-align:center;' }, String(idx)),
-                        h(
-                            'td',
-                            null,
-                            /^[0-9a-f]{64}$/i.test(String(note.public_key))
-                                ? h(
-                                      'a',
-                                      {
-                                          class: 'linkish mono',
-                                          style: 'display:inline-block; overflow-wrap:anywhere;',
-                                          href: PAGE.KEY_DETAIL(String(note.public_key)),
-                                          title: 'Find transactions naming this public key',
-                                      },
-                                      String(note.public_key),
-                                  )
-                                : h(
-                                      'span',
-                                      { class: 'mono', style: 'display:inline-block; overflow-wrap:anywhere;' },
-                                      String(note.public_key ?? ''),
-                                  ),
-                            h('span', { class: 'sr-only' }, ' '),
-                        ),
-                        h('td', { class: 'amount', style: 'text-align:right;' }, toLocaleNum(note.value)),
-                    ),
-                ),
-            ),
-        ),
-    );
-}
-
 // ————— operations detail —————
 
 function InscriptionValue({ value }) {
@@ -210,12 +146,7 @@ function InscriptionValue({ value }) {
 
 function LedgerTransferContent({ content }) {
     const inputs = Array.isArray(content?.inputs) ? content.inputs.map((v) => renderBytes(v)) : [];
-    const rawOutputs = Array.isArray(content?.outputs) ? content.outputs : [];
-    const outputs = rawOutputs.map((n) => ({
-        public_key: renderBytes(n?.public_key),
-        value: toNumber(n?.value),
-    }));
-    const totalOutputValue = outputs.reduce((sum, o) => sum + o.value, 0);
+    const outputs = Array.isArray(content?.outputs) ? content.outputs.map((v) => renderBytes(v)) : [];
 
     return h(
         'div',
@@ -231,7 +162,7 @@ function LedgerTransferContent({ content }) {
                 h('b', null, 'Inputs'),
                 h('span', { class: 'pill' }, String(inputs.length)),
             ),
-            h(InputsTable, { inputs }),
+            h(NotesTable, { notes: inputs, label: 'Note nullifier' }),
         ),
 
         // Outputs
@@ -243,9 +174,13 @@ function LedgerTransferContent({ content }) {
                 { style: 'display:flex; align-items:center; gap:8px;' },
                 h('b', null, 'Outputs'),
                 h('span', { class: 'pill' }, String(outputs.length)),
-                h('span', { class: 'amount', style: 'margin-left:auto;' }, `Total: ${toLocaleNum(totalOutputValue)}`),
+                h(
+                    'span',
+                    { class: 'amount', style: 'margin-left:auto;' },
+                    `Fee: ${toLocaleNum(toNumber(content?.excess_value))}`,
+                ),
             ),
-            h(OutputsTable, { outputs }),
+            h(NotesTable, { notes: outputs, label: 'Note commitment' }),
         ),
     );
 }

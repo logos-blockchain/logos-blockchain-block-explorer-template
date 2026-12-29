@@ -5,14 +5,14 @@ from pydantic import BeforeValidator, Field, RootModel
 
 from core.models import LbeSerializer
 from models.transactions.operations.proofs import (
+    ChannelInscribeProof,
     ChannelMultiSignature,
     Ed25519Signature,
     LbeSignature,
     NoneProof,
-    PoCSignature,
     UnknownSignature,
-    ZkAndEd25519Signature,
-    ZkSignature,
+    ZkAndEd25519Proof,
+    ZkTransferProof,
 )
 from node.api.serializers.fields import BytesFromHex, BytesFromHexOrIntArray
 
@@ -34,8 +34,8 @@ class Ed25519SignatureSerializer(OperationProofSerializer, RootModel[bytes]):
         )
 
 
-class ZkSignatureSerializer(OperationProofSerializer, LbeSerializer):
-    """Groth16 ZK proof: pi_a (32B) + pi_b (64B) + pi_c (32B) = 128 bytes total."""
+class ZkTransferProofSerializer(OperationProofSerializer, LbeSerializer):
+    """Groth16 ZK transfer proof: pi_a (32B) + pi_b (64B) + pi_c (32B) = 128 bytes total."""
 
     pi_a: BytesFromHexOrIntArray
     pi_b: BytesFromHexOrIntArray
@@ -45,33 +45,29 @@ class ZkSignatureSerializer(OperationProofSerializer, LbeSerializer):
         return self.pi_a + self.pi_b + self.pi_c
 
     def into_operation_proof(self) -> LbeSignature:
-        return ZkSignature.model_validate(
-            {
-                "signature": self.to_bytes(),
-            }
+        return ZkTransferProof.model_validate({"proof": self.to_bytes()})
+
+
+class ZkAndEd25519ProofSerializer(OperationProofSerializer, LbeSerializer):
+    zk_proof: ZkTransferProofSerializer
+    ed25519_signature: BytesFromHexOrIntArray = Field(alias="ed25519_sig")
+
+    def into_operation_proof(self) -> LbeSignature:
+        return ZkAndEd25519Proof.model_validate(
+            {"zk_proof": self.zk_proof.to_bytes(), "ed25519_signature": self.ed25519_signature}
         )
 
 
-class ZkAndEd25519SignaturesSerializer(OperationProofSerializer, LbeSerializer):
-    zk_signature: ZkSignatureSerializer = Field(alias="zk_sig")
-    ed25519_signature: BytesFromHex = Field(alias="ed25519_sig")
+class ChannelInscribeProofSerializer(OperationProofSerializer, LbeSerializer):
+    """The signer's signature plus one ZK transfer proof per mini-block step."""
+
+    signature: BytesFromHexOrIntArray
+    step_proofs: list[ZkTransferProofSerializer]
 
     def into_operation_proof(self) -> LbeSignature:
-        return ZkAndEd25519Signature.model_validate(
-            {
-                "zk_signature": self.zk_signature.to_bytes(),
-                "ed25519_signature": self.ed25519_signature,
-            }
+        return ChannelInscribeProof.model_validate(
+            {"signature": self.signature, "step_proofs": [p.to_bytes() for p in self.step_proofs]}
         )
-
-
-class PoCProofSerializer(OperationProofSerializer, LbeSerializer):
-    """Groth16 leader claim (PoC) proof: 128 proof bytes."""
-
-    proof: BytesFromHexOrIntArray
-
-    def into_operation_proof(self) -> LbeSignature:
-        return PoCSignature.model_validate({"proof": self.proof})
 
 
 class IndexedSignatureSerializer(LbeSerializer):
@@ -80,7 +76,7 @@ class IndexedSignatureSerializer(LbeSerializer):
 
 
 class ChannelMultiSigProofSerializer(OperationProofSerializer, LbeSerializer):
-    """Multi-signature proof for channel config/withdraw/transfer ops."""
+    """Multi-signature proof for channel config ops."""
 
     signatures: list[IndexedSignatureSerializer]
 
@@ -95,7 +91,7 @@ class ChannelMultiSigProofSerializer(OperationProofSerializer, LbeSerializer):
 
 
 class NoneProofSerializer(OperationProofSerializer, LbeSerializer):
-    """Ops that carry no proof (node 0.3.0+: ClaimPowReward).
+    """Ops that carry no proof (ClaimPowReward).
 
     Serialized by the node as `{"None": null}`; older builds used the bare
     string "NoProof".
@@ -120,9 +116,9 @@ class UnknownProofSerializer(OperationProofSerializer, LbeSerializer):
 
 PROOF_TAG_TO_SERIALIZER = {
     "Ed25519Sig": Ed25519SignatureSerializer,
-    "ZkSig": ZkSignatureSerializer,
-    "ZkAndEd25519Sigs": ZkAndEd25519SignaturesSerializer,
-    "PoC": PoCProofSerializer,
+    "ZkTransfer": ZkTransferProofSerializer,
+    "ZkAndEd25519Sigs": ZkAndEd25519ProofSerializer,
+    "ChannelInscribe": ChannelInscribeProofSerializer,
     "ChannelMultiSigProof": ChannelMultiSigProofSerializer,
 }
 NO_PROOF_MARKERS = ("None", "NoProof")
@@ -149,9 +145,9 @@ def _parse_proof(data: Any) -> OperationProofSerializer:
 
 OperationProofSerializerVariants = Union[
     Ed25519SignatureSerializer,
-    ZkSignatureSerializer,
-    ZkAndEd25519SignaturesSerializer,
-    PoCProofSerializer,
+    ZkTransferProofSerializer,
+    ZkAndEd25519ProofSerializer,
+    ChannelInscribeProofSerializer,
     ChannelMultiSigProofSerializer,
     NoneProofSerializer,
     UnknownProofSerializer,

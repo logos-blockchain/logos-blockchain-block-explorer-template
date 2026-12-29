@@ -8,10 +8,8 @@ from node.api.serializers.operation import (
     ChannelConfigOpSerializer,
     ChannelDepositOpSerializer,
     ChannelInscribeOpSerializer,
-    ChannelTransferOpSerializer,
     ChannelWithdrawOpSerializer,
     ClaimPowRewardOpSerializer,
-    LeaderClaimOpSerializer,
     LedgerOpSerializer,
     SDPActiveOpSerializer,
     SDPDeclareOpSerializer,
@@ -19,31 +17,35 @@ from node.api.serializers.operation import (
     UnknownOpSerializer,
 )
 from node.api.serializers.proof import (
+    ChannelInscribeProofSerializer,
     ChannelMultiSigProofSerializer,
     Ed25519SignatureSerializer,
     NoneProofSerializer,
     OperationProofSerializerField,
-    PoCProofSerializer,
     UnknownProofSerializer,
-    ZkAndEd25519SignaturesSerializer,
-    ZkSignatureSerializer,
+    ZkAndEd25519ProofSerializer,
+    ZkTransferProofSerializer,
 )
 from node.api.serializers.transaction import TransactionSerializer
 
 
 def _proof_to_internal(proof) -> dict:
-    if isinstance(proof, ZkSignatureSerializer):
-        return {"type": "Zk", "signature": proof.to_bytes()}
+    if isinstance(proof, ZkTransferProofSerializer):
+        return {"type": "ZkTransfer", "proof": proof.to_bytes()}
     if isinstance(proof, Ed25519SignatureSerializer):
         return {"type": "Ed25519", "signature": proof.root}
-    if isinstance(proof, ZkAndEd25519SignaturesSerializer):
+    if isinstance(proof, ZkAndEd25519ProofSerializer):
         return {
             "type": "ZkAndEd25519",
-            "zk_signature": proof.zk_signature.to_bytes(),
+            "zk_proof": proof.zk_proof.to_bytes(),
             "ed25519_signature": proof.ed25519_signature,
         }
-    if isinstance(proof, PoCProofSerializer):
-        return {"type": "PoC", "proof": proof.proof}
+    if isinstance(proof, ChannelInscribeProofSerializer):
+        return {
+            "type": "ChannelInscribe",
+            "signature": proof.signature,
+            "step_proofs": [p.to_bytes() for p in proof.step_proofs],
+        }
     if isinstance(proof, ChannelMultiSigProofSerializer):
         return {
             "type": "ChannelMultiSig",
@@ -59,95 +61,25 @@ def _proof_to_internal(proof) -> dict:
 
 
 def _op_to_content(op) -> dict:
-    if isinstance(op, LedgerOpSerializer):
-        return {
-            "type": "LedgerTransfer",
-            "inputs": list(op.inputs),
-            "outputs": [o.into_note() for o in op.outputs],
-        }
-    if isinstance(op, ChannelConfigOpSerializer):
-        return {
-            "type": "ChannelConfig",
-            "channel": op.channel,
-            "parent": op.parent,
-            "keys": list(op.keys),
-            "posting_timeframe": op.posting_timeframe,
-            "posting_timeout": op.posting_timeout,
-            "configuration_threshold": op.configuration_threshold,
-            "transfer_threshold": op.transfer_threshold,
-        }
-    if isinstance(op, ChannelInscribeOpSerializer):
-        return {
-            "type": "ChannelInscribe",
-            "channel_id": op.channel_id,
-            "inscription": op.inscription,
-            "parent": op.parent,
-            "signer": op.signer,
-        }
-    if isinstance(op, ChannelDepositOpSerializer):
-        return {
-            "type": "ChannelDeposit",
-            "channel_id": op.channel_id,
-            "inputs": list(op.inputs),
-            "metadata": op.metadata,
-        }
-    if isinstance(op, ChannelWithdrawOpSerializer):
-        return {
-            "type": "ChannelWithdraw",
-            "channel_id": op.channel_id,
-            "inputs": list(op.inputs),
-        }
-    if isinstance(op, ChannelTransferOpSerializer):
-        return {
-            "type": "ChannelTransfer",
-            "channel_id": op.channel_id,
-            "inputs": list(op.inputs),
-            "outputs": [o.into_note() for o in op.outputs],
-        }
-    if isinstance(op, SDPDeclareOpSerializer):
-        return {
-            "type": "SDPDeclare",
-            "service_type": op.service_type,
-            "locators": list(op.locators),
-            "provider_id": op.provider_id,
-            "zk_id": op.zk_id,
-            "service_note_id": op.service_note_id,
-        }
-    if isinstance(op, SDPWithdrawOpSerializer):
-        return {
-            "type": "SDPWithdraw",
-            "declaration_id": op.declaration_id,
-            "nonce": op.nonce,
-            "service_note_id": op.service_note_id,
-        }
-    if isinstance(op, SDPActiveOpSerializer):
-        return {
-            "type": "SDPActive",
-            "declaration_id": op.declaration_id,
-            "nonce": op.nonce,
-            "metadata": op.metadata,
-        }
-    if isinstance(op, LeaderClaimOpSerializer):
-        return {
-            "type": "LeaderClaim",
-            "rewards_root": op.rewards_root,
-            "voucher_nullifier": op.voucher_nullifier,
-            "pk": op.pk,
-        }
-    if isinstance(op, ClaimPowRewardOpSerializer):
-        return {
-            "type": "ClaimPowReward",
-            "epoch_nonce": op.epoch_nonce,
-            "block_hash": op.block_hash,
-            "public_key": op.public_key,
-        }
     if isinstance(op, UnknownOpSerializer):
-        return {
-            "type": "UnknownOp",
-            "opcode": op.opcode,
-            "raw_payload": op.payload,
-        }
-    raise ValueError(f"Unsupported mantle op type: {type(op).__name__}")
+        return {"type": "UnknownOp", "opcode": op.opcode, "raw_payload": op.payload}
+    content_type = _CONTENT_TYPES.get(type(op))
+    if content_type is None:
+        raise ValueError(f"Unsupported mantle op type: {type(op).__name__}")
+    return {"type": content_type, **op.model_dump()}
+
+
+_CONTENT_TYPES = {
+    LedgerOpSerializer: "LedgerTransfer",
+    ChannelConfigOpSerializer: "ChannelConfig",
+    ChannelInscribeOpSerializer: "ChannelInscribe",
+    ChannelDepositOpSerializer: "ChannelDeposit",
+    ChannelWithdrawOpSerializer: "ChannelWithdraw",
+    SDPDeclareOpSerializer: "SDPDeclare",
+    SDPWithdrawOpSerializer: "SDPWithdraw",
+    SDPActiveOpSerializer: "SDPActive",
+    ClaimPowRewardOpSerializer: "ClaimPowReward",
+}
 
 
 class SignedTransactionSerializer(LbeSerializer):

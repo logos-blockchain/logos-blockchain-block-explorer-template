@@ -16,9 +16,9 @@ class LbeProofOfLeadership(LbeSchema):
 class Groth16ProofOfLeadership(LbeProofOfLeadership):
     type: ProofOfLeadershipType = ProofOfLeadershipType.GROTH16
     entropy_contribution: HexBytes
-    leader_key: HexBytes
     proof: HexBytes
-    voucher_cm: HexBytes
+    reward_commitment: HexBytes
+    reward_value: int
 
 
 ProofOfLeadership = Union[Groth16ProofOfLeadership]

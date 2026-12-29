@@ -7,17 +7,17 @@ from node.api.serializers.fields import BytesFromHex
 
 class Groth16LeaderProofSerializer(LbeSerializer):
     entropy_contribution: BytesFromHex = Field(description="Fr integer.")
-    leader_key: BytesFromHex = Field(description="Hash in hex format.")
     proof: BytesFromHex = Field(description="Groth16 proof bytes (128B) in hex format.")
-    voucher_cm: BytesFromHex = Field(description="Hash.")
+    reward_commitment: BytesFromHex = Field(description="Commitment to the leader's reward note.")
+    reward_value: int = Field(description="Value of the leader's reward.")
 
     def into_proof_of_leadership(self) -> ProofOfLeadership:
         return Groth16ProofOfLeadership.model_validate(
             {
                 "entropy_contribution": self.entropy_contribution,
-                "leader_key": self.leader_key,
                 "proof": self.proof,
-                "voucher_cm": self.voucher_cm,
+                "reward_commitment": self.reward_commitment,
+                "reward_value": self.reward_value,
             }
         )
 
