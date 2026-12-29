@@ -300,7 +300,7 @@ class TestSdpOps:
 class TestUncles:
     def test_uncle_headers_are_kept(self, block):
         uncle_header = dict(block["header"], id="ab" * 32, slot=block["header"]["slot"] - 1)
-        block["uncle_headers"] = [{"header": uncle_header, "signature": "cd" * 64}]
+        block["uncle_headers"] = [uncle_header]
         parsed = BlockSerializer.model_validate(block).into_block()
         assert len(parsed.uncles) == 1
         uncle = parsed.uncles[0]
