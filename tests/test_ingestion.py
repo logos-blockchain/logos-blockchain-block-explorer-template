@@ -29,7 +29,7 @@ def block_payload(hash: str, parent: str, slot: int, uncles: List[dict] | None =
     payload["header"]["parent_block"] = parent
     payload["header"]["slot"] = slot
     payload["transactions"] = []
-    payload["uncle_headers"] = [{"header": uncle["header"], "signature": "cd" * 64} for uncle in (uncles or [])]
+    payload["uncle_headers"] = [uncle["header"] for uncle in (uncles or [])]
     return payload
 
 
