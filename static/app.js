@@ -1,5 +1,7 @@
 import { h, render, Fragment } from 'preact';
+import { useEffect, useState } from 'preact/hooks';
 
+import { API } from './lib/api.js';
 import Router from './components/Router.js';
 import HealthPill from './components/HealthPill.js';
 
@@ -8,6 +10,7 @@ import BlockDetailPage from './pages/BlockDetail.js';
 import TransactionDetailPage from './pages/TransactionDetail.js';
 import ChannelDetailPage from './pages/ChannelDetail.js';
 import ReferenceSearchPage from './pages/ReferenceSearch.js';
+import IndexingPage from './pages/Indexing.js';
 
 const ROOT = document.getElementById('app');
 
@@ -24,12 +27,59 @@ function LoadingScreen() {
     return h('main', { class: 'wrap' }, h('p', null, 'Loading...'));
 }
 
+const SYNC_POLL_MS = 2000;
+// Each route mounts its own AppShell, so a finished sync is remembered here and not asked for again.
+let syncFinished = false;
+
+/** The initial sync's status: undefined until known, the status while syncing, null once done. */
+function useSyncStatus() {
+    const [status, setStatus] = useState(syncFinished ? null : undefined);
+
+    useEffect(() => {
+        if (syncFinished) return;
+        let cancelled = false;
+        let timer;
+
+        let seen = null; // the last syncing answer
+
+        const poll = async () => {
+            let next = null; // fail open: anything but a syncing answer shows the explorer
+            try {
+                const response = await fetch(API.SYNC_STATUS, { cache: 'no-cache' });
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const body = await response.json();
+                if (body?.syncing === true) next = body;
+            } catch (err) {
+                console.error('Sync status error:', err);
+                next = seen; // a failed poll during the sync keeps the indexing page
+            }
+            seen = next;
+            if (cancelled) return;
+            if (next) {
+                timer = setTimeout(poll, SYNC_POLL_MS);
+            } else {
+                syncFinished = true;
+            }
+            setStatus(next);
+        };
+
+        poll();
+        return () => {
+            cancelled = true;
+            clearTimeout(timer);
+        };
+    }, []);
+
+    return status;
+}
+
 function AppShell(props) {
+    const sync = useSyncStatus();
     return h(
         Fragment,
         null,
         h('header', null, h('h1', null, 'λ Blockchain Block Explorer'), h(HealthPill, null)),
-        props.children,
+        sync === undefined ? h(LoadingScreen, null) : sync ? h(IndexingPage, { status: sync }) : props.children,
     );
 }
 

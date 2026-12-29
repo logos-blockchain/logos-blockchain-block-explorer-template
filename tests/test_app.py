@@ -12,6 +12,7 @@ from starlette.testclient import TestClient
 from app import CompressionMiddleware, create_app
 from core.settings import Settings
 from db import Database
+from node.ingestion import SyncStatus
 
 
 @pytest.fixture
@@ -29,6 +30,12 @@ def test_api_routes_match_with_and_without_the_prefix(client):
     assert client.get("/web/explorer/api/v1/").json() == {"version": "1"}
     assert client.get("/api/v1/").json() == {"version": "1"}
     assert client.get("/web/explorer/api/v1/blocks/list").json()["total_count"] == 0
+
+
+def test_sync_status_is_served_and_defaults_to_not_syncing(client):
+    assert client.get("/web/explorer/api/v1/sync").json() == {"syncing": False, "phase": None, "done": 0, "total": 0}
+    client.app.state.sync = SyncStatus(phase="walk", done=5, total=10)
+    assert client.get("/api/v1/sync").json() == {"syncing": True, "phase": "walk", "done": 5, "total": 10}
 
 
 def test_spa_is_served_with_the_prefix_as_base_href(client):

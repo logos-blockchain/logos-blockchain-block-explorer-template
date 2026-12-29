@@ -3,8 +3,9 @@ import logging
 from asyncio import CancelledError, create_task
 from collections import OrderedDict
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from itertools import batched
-from typing import TYPE_CHECKING, AsyncGenerator, List
+from typing import TYPE_CHECKING, AsyncGenerator, List, Optional
 
 from models.block import Block
 from models.header.uncle import UncleHeader
@@ -22,12 +23,29 @@ RETRY_INITIAL_SECONDS = 1.0
 RETRY_MAX_SECONDS = 60.0
 
 
+@dataclass
+class SyncStatus:
+    """Progress of the initial sync to the node's tip, served to the frontend while it runs."""
+
+    syncing: bool = True
+    # "walk" (fetching blocks back from the tip) or "store"; None until an attempt reaches the node.
+    phase: Optional[str] = None
+    done: int = 0
+    total: int = 0
+
+    def start(self, phase: Optional[str], total: int = 0) -> None:
+        self.phase, self.done, self.total = phase, 0, total
+
+
 async def sync_to_node_tip(app: "Starlette") -> None:
     """
     Fetch the node's chain state and store its chain up to the tip, walking parent links
     backwards from the tip (which handles pruned/missing blocks), then flag that chain
     canonical. Retries indefinitely with exponential backoff on failure.
+
+    Reports its progress in `app.state.sync` and clears its `syncing` flag once done.
     """
+    status: SyncStatus = app.state.sync
     delay = RETRY_INITIAL_SECONDS
 
     while True:
@@ -36,11 +54,15 @@ async def sync_to_node_tip(app: "Starlette") -> None:
             logger.info(f"Node info: LIB={info.lib}, tip={info.tip}, slot={info.slot}, height={info.height}")
             app.state.lib_slot = info.lib_slot
 
-            await backfill_chain_from_hash(app, info.tip)
+            # The walk stops at the first stored block, so only the blocks above the stored ones are missing.
+            status.start("walk", total=max(info.height - app.state.db.max_height(), 0))
+            await backfill_chain_from_hash(app, info.tip, progress=status)
             await follow_node_tip(app, bytes.fromhex(info.tip))
+            app.state.sync = SyncStatus(syncing=False)
             return
 
         except Exception as error:
+            status.start(None)  # the failed attempt's progress would go stale while waiting to retry
             logger.exception(f"Error during initial sync to the node's tip: {error}")
             logger.info(f"Retrying in {delay:.0f}s...")
             await asyncio.sleep(delay)
@@ -59,7 +81,7 @@ async def follow_node_tip(app: "Starlette", tip: bytes) -> None:
         await app.state.notifier.publish()
 
 
-async def backfill_chain_from_hash(app: "Starlette", block_hash: str) -> None:
+async def backfill_chain_from_hash(app: "Starlette", block_hash: str, progress: Optional[SyncStatus] = None) -> None:
     """
     Walk the chain backwards from block_hash until a stored block or genesis, then
     insert the missing blocks oldest-first in batches.
@@ -68,7 +90,10 @@ async def backfill_chain_from_hash(app: "Starlette", block_hash: str) -> None:
     chain, plus the bodies of the last SQLITE_BATCH_INSERT_SIZE blocks walked
     (which are the oldest, so the first batch needs no refetch). Older batches
     are fetched again when their turn comes.
+
+    `progress`, if given, counts the blocks walked and then stored (the initial sync's status).
     """
+    progress = progress or SyncStatus()  # untracked calls count into a throwaway
     node_api = app.state.node_api
     hashes: List[str] = []  # newest -> oldest
     recent_bodies: OrderedDict[str, Block] = OrderedDict()
@@ -86,6 +111,7 @@ async def backfill_chain_from_hash(app: "Starlette", block_hash: str) -> None:
 
         block = block_serializer.into_block()
         hashes.append(current_hash)
+        progress.done += 1
         recent_bodies[current_hash] = block
         if len(recent_bodies) > SQLITE_BATCH_INSERT_SIZE:
             recent_bodies.popitem(last=False)
@@ -97,6 +123,7 @@ async def backfill_chain_from_hash(app: "Starlette", block_hash: str) -> None:
         return
 
     hashes.reverse()  # oldest -> newest, so parents are inserted before children
+    progress.start("store", total=len(hashes))
     for idx, chunk in enumerate(batched(hashes, SQLITE_BATCH_INSERT_SIZE)):
         blocks: List[Block] = []
         for chunk_hash in chunk:
@@ -107,6 +134,7 @@ async def backfill_chain_from_hash(app: "Starlette", block_hash: str) -> None:
                     raise RuntimeError(f"Block {chunk_hash[:16]}... disappeared from the node during backfill")
                 block = block_serializer.into_block()
             blocks.append(block)
+            progress.done += 1
 
         # Only the oldest batch may start a chain root (its parent is genesis or pruned).
         app.state.db.store_blocks(blocks, allow_chain_root=(idx == 0))
@@ -155,20 +183,27 @@ async def backfill_missing_uncles(app: "Starlette", uncles: List[UncleHeader]) -
 async def run_ingestion(app: "Starlette") -> AsyncGenerator[None]:
     """Sync to the node's tip, then follow its block stream until the app shuts down.
 
+    Both run in the background, so the app serves requests (and `app.state.sync`) during the sync.
     Expects `app.state.db`, `app.state.node_api` and `app.state.notifier`.
     """
-    await sync_to_node_tip(app)
-    subscription = create_task(subscribe_to_new_blocks(app))
+    app.state.sync = SyncStatus()
+    ingestion = create_task(ingest(app))
     try:
         yield
     finally:
-        # The ingestion loop blocks on the node's block stream, so shutdown has
-        # to cancel it explicitly or the process never exits on SIGTERM.
-        subscription.cancel()
+        # The ingestion loop blocks on the node (sync retries, then its block stream),
+        # so shutdown has to cancel it explicitly or the process never exits on SIGTERM.
+        ingestion.cancel()
         try:
-            await subscription
+            await ingestion
         except CancelledError:
             pass
+
+
+async def ingest(app: "Starlette") -> None:
+    """Sync to the node's tip, then follow its block stream forever."""
+    await sync_to_node_tip(app)
+    await subscribe_to_new_blocks(app)
 
 
 async def subscribe_to_new_blocks(app: "Starlette") -> None:
